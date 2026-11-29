@@ -131,49 +131,76 @@ jobs:
       - name: Package the separate FBNeo Pro core
         if: steps.sync.outputs.should_build == 'true'
         shell: bash
-        env:
-          UPSTREAM_SHA: ${{ steps.sync.outputs.upstream_sha }}
-          UPSTREAM_SHORT: ${{ steps.sync.outputs.upstream_short }}
-          UPSTREAM_DATE: ${{ steps.sync.outputs.upstream_date }}
-          MERGED_SHA: ${{ steps.sync.outputs.merged_sha }}
         run: |
           set -euo pipefail
-          mkdir -p dist
+          rm -rf dist
+          mkdir -p dist/package
 
-          cp src/burner/libretro/fbneo_libretro.dll dist/fbneo_pro_libretro.dll
-          cp info/fbneo_pro_libretro.info dist/fbneo_pro_libretro.info
+          cp src/burner/libretro/fbneo_libretro.dll dist/package/fbneo_pro_libretro.dll
+          cp info/fbneo_pro_libretro.info dist/package/fbneo_pro_libretro.info
 
-          {
-            echo "FBNeo Pro - Windows x64 Libretro core"
-            echo "Standalone source: https://github.com/finalburnneo/FBNeo"
-            echo "Standalone commit: $UPSTREAM_SHA"
-            echo "Standalone commit date: $UPSTREAM_DATE"
-            echo "FBNeo-Pro commit: $MERGED_SHA"
-            echo "Core DLL: fbneo_pro_libretro.dll"
-            echo "Core info: fbneo_pro_libretro.info"
-          } > dist/BUILD_INFO.txt
-
+          # The distributable ZIP contains exactly two files: DLL and INFO.
+          # Keep the ZIP outside the staging folder so it can never include itself.
           (
-            cd dist
-            zip -9 FBNeo-Pro-Windows-x64.zip \
+            cd dist/package
+            zip -9 ../FBNeo-Pro-Windows-x64.zip \
               fbneo_pro_libretro.dll \
-              fbneo_pro_libretro.info \
-              BUILD_INFO.txt
+              fbneo_pro_libretro.info
           )
 
-      - name: Upload build artifact
-        if: steps.sync.outputs.should_build == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: FBNeo-Pro-Windows-x64
-          path: |
-            dist/FBNeo-Pro-Windows-x64.zip
-            dist/fbneo_pro_libretro.dll
-            dist/fbneo_pro_libretro.info
-            dist/BUILD_INFO.txt
-          if-no-files-found: error
-          retention-days: 30
+          unzip -l dist/FBNeo-Pro-Windows-x64.zip
+          test "$(unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | wc -l)" -eq 2
+          ! unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | grep -qi '\\.zip$'
 
+      - name: Push synchronized standalone source to FBNeo-Pro
+        if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git push origin HEAD:master
+
+      - name: Publish one clean FBNeo Pro release
+        if: steps.sync.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          UPSTREAM_SHORT: ${{ steps.sync.outputs.upstream_short }}
+          UPSTREAM_DATE: ${{ steps.sync.outputs.upstream_date }}
+          UPSTREAM_SHA: ${{ steps.sync.outputs.upstream_sha }}
+          MERGED_SHA: ${{ steps.sync.outputs.merged_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="fbneo-pro-${UPSTREAM_DATE}-${UPSTREAM_SHORT}"
+          TITLE="FBNeo Pro Windows x64 - ${UPSTREAM_DATE} (${UPSTREAM_SHORT})"
+          NOTES="FBNeo Pro Libretro core for Windows x64.\n\nRelease asset: one ZIP containing only fbneo_pro_libretro.dll and fbneo_pro_libretro.info.\n\nStandalone upstream: https://github.com/finalburnneo/FBNeo/commit/${UPSTREAM_SHA}\nFBNeo-Pro source: https://github.com/tales92/FBNeo-Pro/commit/${MERGED_SHA}\n\nThe official FBNeo core is not replaced. GitHub automatically provides the source-code ZIP and TAR.GZ for this tag."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/FBNeo-Pro-Windows-x64.zip --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" \
+              dist/FBNeo-Pro-Windows-x64.zip \
+              --target "$MERGED_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+
+          # Remove any old loose DLL/INFO/TXT assets from the canonical release.
+          RELEASE_ID="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.id')"
+          gh api "repos/$REPO/releases/$RELEASE_ID/assets" --paginate \
+            --jq '.[] | select(.name != "FBNeo-Pro-Windows-x64.zip") | .id' |
+          while read -r ASSET_ID; do
+            [[ -z "$ASSET_ID" ]] || gh api -X DELETE "repos/$REPO/releases/assets/$ASSET_ID"
+          done
+
+          # Consolidate older duplicate releases created for the same upstream commit.
+          gh api "repos/$REPO/releases" --paginate \
+            --jq ".[] | select(.tag_name | startswith(\"fbneo-pro-${UPSTREAM_DATE}-${UPSTREAM_SHORT}-\")) | .id" |
+          while read -r OLD_RELEASE_ID; do
+            [[ -z "$OLD_RELEASE_ID" ]] || gh api -X DELETE "repos/$REPO/releases/$OLD_RELEASE_ID"
+          done
       - name: Push synchronized standalone source to FBNeo-Pro
         if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
         env:

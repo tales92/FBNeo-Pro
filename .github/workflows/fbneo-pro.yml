@@ -150,7 +150,7 @@ jobs:
 
           unzip -l dist/FBNeo-Pro-Windows-x64.zip
           test "$(unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | wc -l)" -eq 2
-          ! unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | grep -qi '\\.zip$'
+          ! unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | grep -Eiq '[.]zip$'
 
       - name: Push synchronized standalone source to FBNeo-Pro
         if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'

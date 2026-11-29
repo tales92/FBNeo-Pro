@@ -173,7 +173,19 @@ jobs:
           set -euo pipefail
           TAG="fbneo-pro-${UPSTREAM_DATE}-${UPSTREAM_SHORT}"
           TITLE="FBNeo Pro Windows x64 - ${UPSTREAM_DATE} (${UPSTREAM_SHORT})"
-          NOTES="FBNeo Pro Libretro core for Windows x64.\n\nRelease asset: one ZIP containing only fbneo_pro_libretro.dll and fbneo_pro_libretro.info.\n\nStandalone upstream: https://github.com/finalburnneo/FBNeo/commit/${UPSTREAM_SHA}\nFBNeo-Pro source: https://github.com/tales92/FBNeo-Pro/commit/${MERGED_SHA}\n\nThe official FBNeo core is not replaced. GitHub automatically provides the source-code ZIP and TAR.GZ for this tag."
+          NOTES="$(cat <<EOF
+          FBNeo Pro Libretro core for Windows x64.
+
+          The single release asset is one ZIP containing only:
+          - fbneo_pro_libretro.dll
+          - fbneo_pro_libretro.info
+
+          Standalone upstream: https://github.com/finalburnneo/FBNeo/commit/${UPSTREAM_SHA}
+          FBNeo-Pro source: https://github.com/tales92/FBNeo-Pro/commit/${MERGED_SHA}
+
+          The official FBNeo core is not replaced. GitHub automatically provides source-code ZIP and TAR.GZ archives for this tag.
+          EOF
+          )"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/FBNeo-Pro-Windows-x64.zip --clobber
@@ -201,45 +213,3 @@ jobs:
           while read -r OLD_RELEASE_ID; do
             [[ -z "$OLD_RELEASE_ID" ]] || gh api -X DELETE "repos/$REPO/releases/$OLD_RELEASE_ID"
           done
-      - name: Push synchronized standalone source to FBNeo-Pro
-        if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git push origin HEAD:master
-
-      - name: Publish versioned FBNeo Pro release
-        if: steps.sync.outputs.should_build == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_SHORT: ${{ steps.sync.outputs.upstream_short }}
-          UPSTREAM_DATE: ${{ steps.sync.outputs.upstream_date }}
-          MERGED_SHA: ${{ steps.sync.outputs.merged_sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          MERGED_SHORT="$(git rev-parse --short=8 "$MERGED_SHA")"
-          TAG="fbneo-pro-${UPSTREAM_DATE}-${UPSTREAM_SHORT}-${MERGED_SHORT}"
-          TITLE="FBNeo Pro Windows x64 - ${UPSTREAM_DATE} (${UPSTREAM_SHORT})"
-
-          NOTES="Automated FBNeo Pro Libretro build.\n\nStandalone upstream: https://github.com/finalburnneo/FBNeo/commit/${{ steps.sync.outputs.upstream_sha }}\nFBNeo-Pro source: https://github.com/tales92/FBNeo-Pro/commit/$MERGED_SHA\n\nThe official FBNeo core is not replaced. Install the DLL and INFO file side-by-side."
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              dist/FBNeo-Pro-Windows-x64.zip \
-              dist/fbneo_pro_libretro.dll \
-              dist/fbneo_pro_libretro.info \
-              dist/BUILD_INFO.txt \
-              --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
-          else
-            gh release create "$TAG" \
-              dist/FBNeo-Pro-Windows-x64.zip \
-              dist/fbneo_pro_libretro.dll \
-              dist/fbneo_pro_libretro.info \
-              dist/BUILD_INFO.txt \
-              --target "$MERGED_SHA" \
-              --title "$TITLE" \
-              --notes "$NOTES" \
-              --prerelease
-          fi

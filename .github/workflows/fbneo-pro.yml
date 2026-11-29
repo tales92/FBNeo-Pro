@@ -154,7 +154,7 @@ jobs:
 
           (
             cd dist
-            zip -9 ../FBNeo-Pro-Windows-x64.zip \
+            zip -9 FBNeo-Pro-Windows-x64.zip \
               fbneo_pro_libretro.dll \
               fbneo_pro_libretro.info \
               BUILD_INFO.txt

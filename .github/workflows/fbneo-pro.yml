@@ -1,0 +1,217 @@
+name: FBNeo Pro - Upstream Sync and Windows x64 Build
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Build even when the standalone repository has no new commit"
+        required: false
+        type: boolean
+        default: true
+  push:
+    branches:
+      - master
+    paths:
+      - "src/**"
+      - "info/fbneo_pro_libretro.info"
+      - ".github/workflows/fbneo-pro.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fbneo-pro-upstream-sync-build
+  cancel-in-progress: false
+
+jobs:
+  build-windows-x64:
+    name: Sync upstream and build FBNeo Pro (Windows x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout FBNeo-Pro
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Check and merge standalone updates
+        id: sync
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUILD: ${{ inputs.force_build }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add standalone https://github.com/finalburnneo/FBNeo.git
+          git fetch --no-tags standalone master
+
+          UPSTREAM_SHA="$(git rev-parse refs/remotes/standalone/master)"
+          UPSTREAM_SHORT="$(git rev-parse --short=12 "$UPSTREAM_SHA")"
+          UPSTREAM_DATE="$(git show -s --format=%cs "$UPSTREAM_SHA" | tr -d '-')"
+          MERGE_REQUIRED=false
+
+          echo "Standalone upstream: $UPSTREAM_SHA"
+
+          if git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD; then
+            echo "The fork already contains the latest standalone commit."
+          else
+            echo "New standalone commits detected. Merging upstream master..."
+            git merge --no-edit --no-ff \
+              -m "Sync standalone FBNeo upstream ($UPSTREAM_SHORT)" \
+              "$UPSTREAM_SHA"
+            MERGE_REQUIRED=true
+          fi
+
+          SHOULD_BUILD=false
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            [[ "$MERGE_REQUIRED" == "true" ]] && SHOULD_BUILD=true
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$FORCE_BUILD" == "true" || "$MERGE_REQUIRED" == "true" ]]; then
+              SHOULD_BUILD=true
+            fi
+          else
+            SHOULD_BUILD=true
+          fi
+
+          MERGED_SHA="$(git rev-parse HEAD)"
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "upstream_short=$UPSTREAM_SHORT" >> "$GITHUB_OUTPUT"
+          echo "upstream_date=$UPSTREAM_DATE" >> "$GITHUB_OUTPUT"
+          echo "merge_required=$MERGE_REQUIRED" >> "$GITHUB_OUTPUT"
+          echo "should_build=$SHOULD_BUILD" >> "$GITHUB_OUTPUT"
+          echo "merged_sha=$MERGED_SHA" >> "$GITHUB_OUTPUT"
+
+          if [[ "$SHOULD_BUILD" != "true" ]]; then
+            echo "No new standalone commit. Nothing to build."
+          fi
+
+      - name: Install Windows cross-compilation toolchain
+        if: steps.sync.outputs.should_build == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make zip ccache g++-mingw-w64-x86-64
+
+      - name: Cache compiler objects
+        if: steps.sync.outputs.should_build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: fbneo-pro-mingw64-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            fbneo-pro-mingw64-${{ runner.os }}-
+
+      - name: Build FBNeo Pro Libretro core
+        if: steps.sync.outputs.should_build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export CCACHE_MAXSIZE="1G"
+          ccache --zero-stats
+
+          make -C src/burner/libretro \
+            -j"$(nproc)" \
+            platform=win \
+            CC="ccache x86_64-w64-mingw32-gcc" \
+            CXX="ccache x86_64-w64-mingw32-g++" \
+            AR="x86_64-w64-mingw32-ar"
+
+          test -s src/burner/libretro/fbneo_libretro.dll
+          file src/burner/libretro/fbneo_libretro.dll
+          ccache --show-stats
+
+      - name: Package the separate FBNeo Pro core
+        if: steps.sync.outputs.should_build == 'true'
+        shell: bash
+        env:
+          UPSTREAM_SHA: ${{ steps.sync.outputs.upstream_sha }}
+          UPSTREAM_SHORT: ${{ steps.sync.outputs.upstream_short }}
+          UPSTREAM_DATE: ${{ steps.sync.outputs.upstream_date }}
+          MERGED_SHA: ${{ steps.sync.outputs.merged_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          cp src/burner/libretro/fbneo_libretro.dll dist/fbneo_pro_libretro.dll
+          cp info/fbneo_pro_libretro.info dist/fbneo_pro_libretro.info
+
+          {
+            echo "FBNeo Pro - Windows x64 Libretro core"
+            echo "Standalone source: https://github.com/finalburnneo/FBNeo"
+            echo "Standalone commit: $UPSTREAM_SHA"
+            echo "Standalone commit date: $UPSTREAM_DATE"
+            echo "FBNeo-Pro commit: $MERGED_SHA"
+            echo "Core DLL: fbneo_pro_libretro.dll"
+            echo "Core info: fbneo_pro_libretro.info"
+          } > dist/BUILD_INFO.txt
+
+          (
+            cd dist
+            zip -9 ../FBNeo-Pro-Windows-x64.zip \
+              fbneo_pro_libretro.dll \
+              fbneo_pro_libretro.info \
+              BUILD_INFO.txt
+          )
+
+      - name: Upload build artifact
+        if: steps.sync.outputs.should_build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FBNeo-Pro-Windows-x64
+          path: |
+            dist/FBNeo-Pro-Windows-x64.zip
+            dist/fbneo_pro_libretro.dll
+            dist/fbneo_pro_libretro.info
+            dist/BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Push synchronized standalone source to FBNeo-Pro
+        if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git push origin HEAD:master
+
+      - name: Publish versioned FBNeo Pro release
+        if: steps.sync.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_SHORT: ${{ steps.sync.outputs.upstream_short }}
+          UPSTREAM_DATE: ${{ steps.sync.outputs.upstream_date }}
+          MERGED_SHA: ${{ steps.sync.outputs.merged_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          MERGED_SHORT="$(git rev-parse --short=8 "$MERGED_SHA")"
+          TAG="fbneo-pro-${UPSTREAM_DATE}-${UPSTREAM_SHORT}-${MERGED_SHORT}"
+          TITLE="FBNeo Pro Windows x64 - ${UPSTREAM_DATE} (${UPSTREAM_SHORT})"
+
+          NOTES="Automated FBNeo Pro Libretro build.\n\nStandalone upstream: https://github.com/finalburnneo/FBNeo/commit/${{ steps.sync.outputs.upstream_sha }}\nFBNeo-Pro source: https://github.com/tales92/FBNeo-Pro/commit/$MERGED_SHA\n\nThe official FBNeo core is not replaced. Install the DLL and INFO file side-by-side."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/FBNeo-Pro-Windows-x64.zip \
+              dist/fbneo_pro_libretro.dll \
+              dist/fbneo_pro_libretro.info \
+              dist/BUILD_INFO.txt \
+              --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" \
+              dist/FBNeo-Pro-Windows-x64.zip \
+              dist/fbneo_pro_libretro.dll \
+              dist/fbneo_pro_libretro.info \
+              dist/BUILD_INFO.txt \
+              --target "$MERGED_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --prerelease
+          fi

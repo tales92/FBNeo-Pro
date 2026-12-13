@@ -92,6 +92,13 @@ jobs:
             echo "No new standalone commit. Nothing to build."
           fi
 
+      - name: Push synchronized standalone source to FBNeo-Pro
+        if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git push origin HEAD:master
+
       - name: Install Windows cross-compilation toolchain
         if: steps.sync.outputs.should_build == 'true'
         run: |
@@ -151,13 +158,6 @@ jobs:
           unzip -l dist/FBNeo-Pro-Windows-x64.zip
           test "$(unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | wc -l)" -eq 2
           ! unzip -Z1 dist/FBNeo-Pro-Windows-x64.zip | grep -Eiq '[.]zip$'
-
-      - name: Push synchronized standalone source to FBNeo-Pro
-        if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git push origin HEAD:master
 
       - name: Publish one clean FBNeo Pro release
         if: steps.sync.outputs.should_build == 'true'

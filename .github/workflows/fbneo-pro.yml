@@ -49,6 +49,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          # Always start from the newest fork branch. This prevents a queued
+          # workflow from trying to push an outdated checkout over newer commits.
+          git fetch --no-tags origin master
+          REMOTE_SHA="$(git rev-parse refs/remotes/origin/master)"
+          if ! git merge-base --is-ancestor "$REMOTE_SHA" HEAD; then
+            git merge --no-edit --no-ff \
+              -m "Merge concurrent FBNeo-Pro updates before upstream sync" \
+              "$REMOTE_SHA"
+          fi
+
           git remote add standalone https://github.com/finalburnneo/FBNeo.git
           git fetch --no-tags standalone master
 
@@ -93,11 +103,36 @@ jobs:
           fi
 
       - name: Push synchronized standalone source to FBNeo-Pro
+        id: push_sync
         if: steps.sync.outputs.should_build == 'true' && steps.sync.outputs.merge_required == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          git push origin HEAD:master
+          set -euo pipefail
+
+          # Retry safely if a human or another process updates master during this job.
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin master
+            REMOTE_SHA="$(git rev-parse refs/remotes/origin/master)"
+
+            if ! git merge-base --is-ancestor "$REMOTE_SHA" HEAD; then
+              git merge --no-edit --no-ff \
+                -m "Merge concurrent FBNeo-Pro updates before publishing upstream sync" \
+                "$REMOTE_SHA"
+            fi
+
+            if git push origin HEAD:master; then
+              echo "merged_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "Push attempt $attempt failed; retrying after fetching master."
+            sleep 2
+          done
+
+          echo "Could not push synchronized source after three safe attempts." >&2
+          exit 1
 
       - name: Install Windows cross-compilation toolchain
         if: steps.sync.outputs.should_build == 'true'
@@ -167,7 +202,7 @@ jobs:
           UPSTREAM_SHORT: ${{ steps.sync.outputs.upstream_short }}
           UPSTREAM_DATE: ${{ steps.sync.outputs.upstream_date }}
           UPSTREAM_SHA: ${{ steps.sync.outputs.upstream_sha }}
-          MERGED_SHA: ${{ steps.sync.outputs.merged_sha }}
+          MERGED_SHA: ${{ steps.push_sync.outputs.merged_sha || steps.sync.outputs.merged_sha }}
         shell: bash
         run: |
           set -euo pipefail

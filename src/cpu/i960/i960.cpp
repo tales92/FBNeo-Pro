@@ -934,8 +934,9 @@ static void do_ret()
 		// #### test supervisor
 		m_PC = x;
 
-		// check for another IRQ now that we're back
+		// check for another IRQ now that we're back, a held line included
 		check_pending_irqs();
+		check_immediate_irqs();
 		break;
 
 	default:
@@ -1787,8 +1788,10 @@ static void execute_op(UINT32 opcode)
 				t2 = get_2_ri(opcode);
 				m_PC = (m_PC & ~t2) | (m_r[(opcode>>19) & 0x1f] & t2);
 				set_ri(opcode, t1);
-				if ((t1 >> 16 & 0x1f) > (m_PC >> 16 & 0x1f))
+				if ((t1 >> 16 & 0x1f) > (m_PC >> 16 & 0x1f)) {
 					check_pending_irqs();
+					check_immediate_irqs();
+				}
 				break;
 
 			default:
@@ -2644,6 +2647,10 @@ INT32 i960Run(INT32 nCycles)
 
 		// a stalled access (fifo empty / full) gives up the rest of the slice
 		if (m_stalled) m_icount = 0;
+
+		// an irq raised by this instruction (e.g. an irq enable write) is taken before the next one,
+		// not at the start of the next run, which could fall in a section where the game masked it
+		if (m_immediate_irq && !m_stall_state.burst_mode) check_immediate_irqs();
 
 		// a polling loop: nothing changes until something outside the i960 does, between runs.
 		// Its whole turns are skipped, the end of the run is executed (same timing)

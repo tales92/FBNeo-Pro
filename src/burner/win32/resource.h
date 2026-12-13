@@ -713,6 +713,7 @@
 #define MENU_INPUT_REWIND_512MB             10283
 #define MENU_INPUT_REWIND_768MB             10284
 #define MENU_INPUT_REWIND_1GB               10285
+#define MENU_INPUT_KEYBOARD_GRAB            10286
 
 #define MENU_AUTOPAUSE                 	 	10300
 #define MENU_PROCESSINPUT					10301
@@ -734,6 +735,7 @@
 #define MENU_SAVESNAP                   	10318
 #define MENU_HIGHRESTIMER                   10319
 #define MENU_DEBUGCONSOLE                   10320
+#define MENU_SHOWFRAMETIME                  10321
 #define MENU_ASSOCIATE						10330
 #define MENU_DISASSOCIATE					10331
 #define MENU_SAVEGAMEINPUTNOW				10332

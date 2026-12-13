@@ -242,9 +242,6 @@ jobs:
             [[ -z "$ASSET_ID" ]] || gh api -X DELETE "repos/$REPO/releases/assets/$ASSET_ID"
           done
 
-          # Consolidate older duplicate releases created for the same upstream commit.
-          gh api "repos/$REPO/releases" --paginate \
-            --jq ".[] | select(.tag_name | startswith(\"fbneo-pro-${UPSTREAM_DATE}-${UPSTREAM_SHORT}-\")) | .id" |
-          while read -r OLD_RELEASE_ID; do
-            [[ -z "$OLD_RELEASE_ID" ]] || gh api -X DELETE "repos/$REPO/releases/$OLD_RELEASE_ID"
-          done
+          # Verify the targeted release and its single distributable asset.
+          gh release view "$TAG" --json tagName,url,assets \
+            --jq '.tagName + " " + .url + " assets=" + ([.assets[].name] | join(","))'

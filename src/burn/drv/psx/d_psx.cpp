@@ -66,15 +66,15 @@ static struct BurnInputInfo PsxInputList[] = {
 	PAD(1, DrvJoy1)
 	A("P1 Left Stick X",	BIT_ANALOG_REL,	&DrvAnalog[0],	"p1 x-axis"		),
 	A("P1 Left Stick Y",	BIT_ANALOG_REL,	&DrvAnalog[1],	"p1 y-axis"		),
-	A("P1 Right Stick X",	BIT_ANALOG_REL,	&DrvAnalog[2],	"p1 z-axis"		),
-	A("P1 Right Stick Y",	BIT_ANALOG_REL,	&DrvAnalog[3],	"p1 rz-axis"	),
+	A("P1 Right Stick X",	BIT_ANALOG_REL,	&DrvAnalog[2],	"p1 rx-axis"	),
+	A("P1 Right Stick Y",	BIT_ANALOG_REL,	&DrvAnalog[3],	"p1 ry-axis"	),
 	{"P1 Analog Mode",		BIT_DIGITAL,	DrvAnalogBtn + 0,	"p1 fire 11"	},
 
 	PAD(2, DrvJoy2)
 	A("P2 Left Stick X",	BIT_ANALOG_REL,	&DrvAnalog[4],	"p2 x-axis"		),
 	A("P2 Left Stick Y",	BIT_ANALOG_REL,	&DrvAnalog[5],	"p2 y-axis"		),
-	A("P2 Right Stick X",	BIT_ANALOG_REL,	&DrvAnalog[6],	"p2 z-axis"		),
-	A("P2 Right Stick Y",	BIT_ANALOG_REL,	&DrvAnalog[7],	"p2 rz-axis"	),
+	A("P2 Right Stick X",	BIT_ANALOG_REL,	&DrvAnalog[6],	"p2 rx-axis"	),
+	A("P2 Right Stick Y",	BIT_ANALOG_REL,	&DrvAnalog[7],	"p2 ry-axis"	),
 	{"P2 Analog Mode",		BIT_DIGITAL,	DrvAnalogBtn + 1,	"p2 fire 11"	},
 
 	{"Reset",			BIT_DIGITAL,	&DrvReset,		"reset"		},
@@ -538,6 +538,7 @@ static INT32 PsxDrvInit()
 
 	nCpuHzInUse = cpu_hz();
 	PsxInit(0x200000, DrvBios, 0x80000, nCpuHzInUse, PSX_GPU_TYPE2, 512);
+	PsxSetGpuConsoleFillRate(1);
 	PsxSpuInit(33868800);
 	PsxSetSio0Handlers(sio_xfer, sio_select);
 	PsxCdromInit('A');
@@ -718,7 +719,7 @@ struct BurnDriver BurnDrvPsx = {
 	"psx", NULL, NULL, NULL, "1994",
 	"Sony PlayStation\0", "System - media selected separately", "Sony", "PlayStation",
 	NULL, NULL, NULL, NULL,
-	BDF_GAME_WORKING, 2, HARDWARE_SONY_PSX, GBF_BIOS, 0,
+	BDF_GAME_WORKING | BDF_BOARDROM, 2, HARDWARE_SONY_PSX, GBF_BIOS, 0,
 	NULL, psxRomInfo, psxRomName, NULL, NULL, NULL, NULL, PsxInputInfo, PsxDIPInfo,
 	PsxDrvInit, PsxDrvExit, PsxDrvFrame, PsxDrvDraw, PsxDrvScan, &DrvRecalc, 0x8000,
 	640, 480, 4, 3
